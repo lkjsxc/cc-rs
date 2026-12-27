@@ -4240,7 +4240,7 @@ impl Build {
 
         // libtool can't add to an existing library, so it gets every object
         // in one call instead of in batches. See `assemble_libtool`.
-        let (_, program, _, any_args) = self.try_get_archiver_and_flags()?;
+        let (mut ar, program, _, any_args) = self.try_get_archiver_and_flags()?;
         let libtool = is_libtool(&program);
         let target = self.get_target()?;
         let is_llvm_ar = program.file_name().map_or(false, |name| {
@@ -4296,6 +4296,26 @@ impl Build {
                 {
                     remaining_len = remaining_len.saturating_sub(path.as_os_str().len());
                     batch.push(path);
+                }
+                // For one object we can write the symbol table in the same
+                // invocation. Never use replace mode when appending batches:
+                // it can discard members with the same basename (#568).
+                if target.env != "msvc"
+                    && !self.cuda
+                    && !any_args
+                    && deterministic_ar.is_none()
+                    && batch.len() == 1
+                    && objs.peek().is_none()
+                {
+                    ar.env("ZERO_AR_DATE", "1")
+                        .arg("crsD")
+                        .arg(dst)
+                        .arg(batch[0].as_os_str());
+                    if run_silent_on_error(&mut ar, &self.cargo_output).is_ok() {
+                        return Ok(());
+                    }
+                    // Retry with the separate append and index steps below.
+                    let _ = fs::remove_file(dst);
                 }
                 self.assemble_progressive(
                     dst,

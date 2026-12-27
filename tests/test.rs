@@ -2731,12 +2731,25 @@ fn rerun_if_env_changed_once_per_build() {
 }
 
 #[test]
-fn gnu_ar_deterministic_flag() {
+fn gnu_ar_indexes_one_object_in_one_call() {
     let test = Test::gnu();
     test.gcc().file("foo.c").compile("foo");
 
-    test.cmd(1).must_have("cqD");
-    test.cmd(2).must_have("sD");
+    test.cmd(1).must_have("crsD");
+    assert!(!test.td.path().join("out2").exists());
+}
+
+#[test]
+fn gnu_ar_retries_with_separate_index() {
+    let test = Test::gnu();
+    test.gcc()
+        .env("CC_SHIM_FAIL_IF_ARG", "crsD")
+        .file("foo.c")
+        .compile("foo");
+
+    test.cmd(1).must_have("crsD");
+    test.cmd(2).must_have("cqD");
+    test.cmd(3).must_have("sD");
 }
 
 /// `ar` gets 4000 bytes of object paths per call on Windows hosts, and
@@ -2777,6 +2790,7 @@ fn gnu_ar_deterministic_flag_fallback() {
     let test = Test::gnu();
     test.gcc()
         .env("CC_SHIM_FAIL_IF_ARG", "cqD")
+        .ar_flag("-v")
         .file("foo.c")
         .compile("foo");
 
@@ -2913,6 +2927,7 @@ fn gnu_ar_probe_failure_no_warning() {
         let test = Test::gnu();
         test.gcc()
             .env("CC_SHIM_FAIL_IF_ARG", "cqD")
+            .ar_flag("-v")
             .file("foo.c")
             .compile("foo");
         return;
